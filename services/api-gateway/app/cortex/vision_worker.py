@@ -9,9 +9,11 @@ from datetime import UTC, datetime
 from aiokafka import AIOKafkaProducer
 from redis.asyncio import Redis
 
+from cortex.camera_tracking import CentroidAssociationTracker
 from cortex.events import EventEnvelope, new_event
 from cortex.face_scanner import OpenCvFaceScanner, parse_video_source
 from cortex.logging import configure_logging
+from cortex.object_detection import build_object_detector
 from cortex.settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -92,14 +94,17 @@ async def run_simulation(producer: AIOKafkaProducer, redis: Redis) -> None:
         await asyncio.sleep(1.25)
 
 
-async def run_camera_scan(producer: AIOKafkaProducer) -> None:
-    """Read webcam, MP4, or RTSP frames and emit only non-identifying face-presence events."""
+async def run_camera_pipeline(producer: AIOKafkaProducer) -> None:
+    """Read webcam, MP4, or RTSP frames and emit operational observations without identity."""
     settings = get_settings()
     import cv2
 
-    scanner = OpenCvFaceScanner(settings.camera_id)
+    object_detector = build_object_detector(settings)
+    candidate_tracker = CentroidAssociationTracker(settings.camera_id)
+    face_scanner = OpenCvFaceScanner(settings.camera_id) if settings.face_detection_enabled else None
     source = parse_video_source(settings.video_source)
-    last_emission = 0.0
+    last_face_emission = 0.0
+    last_object_emission = 0.0
     while True:
         capture = cv2.VideoCapture(source)
         if not capture.isOpened():
@@ -107,23 +112,59 @@ async def run_camera_scan(producer: AIOKafkaProducer) -> None:
             capture.release()
             await asyncio.sleep(3)
             continue
-        logger.info("camera face scanner started for %s", settings.camera_id)
+        logger.info("camera pipeline started for %s with %s", settings.camera_id, object_detector.name)
         try:
             while True:
                 successful, frame = capture.read()
                 if not successful:
                     logger.warning("Video source ended or became unavailable for %s", settings.camera_id)
                     break
-                detections = scanner.detect(frame)
                 monotonic_now = asyncio.get_running_loop().time()
-                if detections and monotonic_now - last_emission >= settings.face_event_min_interval_seconds:
+                object_detections = object_detector.detect(frame)
+                face_detections = face_scanner.detect(frame) if face_scanner else []
+                can_emit_objects = (
+                    object_detections
+                    and monotonic_now - last_object_emission >= settings.object_event_min_interval_seconds
+                )
+                can_emit_faces = (
+                    face_detections and monotonic_now - last_face_emission >= settings.face_event_min_interval_seconds
+                )
+                if can_emit_objects or can_emit_faces:
                     raw_event = new_event(
                         "sensor.raw",
                         "vision-service",
-                        {"camera_id": settings.camera_id, "source_type": "camera", "frame_retained": False},
+                        {
+                            "camera_id": settings.camera_id,
+                            "source_type": "camera",
+                            "frame_retained": False,
+                            "object_detector": object_detector.name,
+                        },
                     )
                     await publish(producer, "sensor.raw", raw_event, settings.camera_id)
-                    for detection in detections:
+                if can_emit_objects:
+                    for track_candidate, detection in candidate_tracker.associate(object_detections, monotonic_now):
+                        object_event = EventEnvelope(
+                            event_type="vision.detection",
+                            source="vision-service",
+                            event_time=raw_event.event_time,
+                            correlation_id=raw_event.correlation_id,
+                            trace_id=raw_event.trace_id,
+                            payload={
+                                "track_candidate": track_candidate,
+                                "object_class": detection.object_class,
+                                "confidence": round(detection.confidence, 4),
+                                "bbox": detection.bbox,
+                                "camera_id": settings.camera_id,
+                                "longitude": settings.camera_longitude,
+                                "latitude": settings.camera_latitude,
+                                "velocity_mps": 0,
+                                "direction_degrees": 0,
+                            },
+                        )
+                        await publish(producer, "vision.detection", object_event, track_candidate)
+                    last_object_emission = monotonic_now
+                if can_emit_faces:
+                    for detection in face_detections:
                         face_event = EventEnvelope(
                             event_type="vision.face_detected",
                             source="vision-service",
@@ -133,7 +174,7 @@ async def run_camera_scan(producer: AIOKafkaProducer) -> None:
                             payload=detection.model_dump(mode="json"),
                         )
                         await publish(producer, "vision.face_detected", face_event, settings.camera_id)
-                    last_emission = monotonic_now
+                    last_face_emission = monotonic_now
                 await asyncio.sleep(0)
         finally:
             capture.release()
@@ -148,7 +189,7 @@ async def main() -> None:
     await producer.start()
     try:
         if settings.vision_mode == "camera":
-            await run_camera_scan(producer)
+            await run_camera_pipeline(producer)
         else:
             await run_simulation(producer, redis)
     finally:

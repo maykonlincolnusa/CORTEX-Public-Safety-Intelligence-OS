@@ -39,3 +39,7 @@ The vision worker is intentionally a single replica because it produces a determ
 ## Authorized camera face detection
 
 Set `CORTEX_VISION_MODE=camera` and provide `CORTEX_VIDEO_SOURCE` in the runtime Secret to enable OpenCV camera scanning. It supports a local camera index, MP4 path, or RTSP URL. The worker emits only `vision.face_detected` bounding-box events; it does not retain frames, generate a biometric template, identify people, or compare against a database.
+
+## Object detection with ONNX YOLO
+
+For person, vehicle, motorcycle, and bicycle detection, mount a COCO-compatible YOLOv5 or YOLOv8 ONNX model in the vision-service pod. Set `CORTEX_OBJECT_DETECTOR=onnx` and `CORTEX_ONNX_MODEL_PATH` to the mounted path. The container otherwise falls back to OpenCV HOG person detection when `CORTEX_OBJECT_DETECTOR=auto`.

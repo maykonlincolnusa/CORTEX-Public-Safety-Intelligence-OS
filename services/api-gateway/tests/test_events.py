@@ -3,8 +3,10 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
+from cortex.camera_tracking import CentroidAssociationTracker
 from cortex.events import EventEnvelope, FaceDetection, VisionDetection
 from cortex.face_scanner import parse_video_source, resolve_cascade_path
+from cortex.object_detection import ObjectDetection, normalize_class_name
 
 
 def test_event_envelope_round_trips_with_versioned_contract() -> None:
@@ -60,3 +62,20 @@ def test_video_source_accepts_camera_index_and_rtsp_url() -> None:
 
 def test_face_cascade_asset_is_available() -> None:
     assert resolve_cascade_path().is_file()
+
+
+def test_centroid_tracker_preserves_temporary_candidate_across_nearby_frames() -> None:
+    tracker = CentroidAssociationTracker("CAM-001", max_distance_pixels=30)
+    first = ObjectDetection("PERSON", 0.8, (10, 10, 20, 40))
+    second = ObjectDetection("PERSON", 0.9, (16, 12, 20, 40))
+
+    first_id = tracker.associate([first], now=1.0)[0][0]
+    second_id = tracker.associate([second], now=1.5)[0][0]
+
+    assert first_id == second_id
+    assert first_id.startswith("TRACK-CAM-001-")
+
+
+def test_detector_class_mapping_uses_operational_classes() -> None:
+    assert normalize_class_name("car") == "VEHICLE"
+    assert normalize_class_name("person") == "PERSON"

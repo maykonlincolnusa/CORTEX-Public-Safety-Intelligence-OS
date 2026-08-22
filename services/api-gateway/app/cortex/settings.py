@@ -19,6 +19,12 @@ class Settings(BaseSettings):
     video_source: str = "0"
     camera_id: str = "CAM-001"
     face_event_min_interval_seconds: float = 1.0
+    face_detection_enabled: bool = False
+    object_detector: Literal["auto", "hog", "onnx"] = "auto"
+    onnx_model_path: str = ""
+    object_event_min_interval_seconds: float = 0.25
+    camera_longitude: float = -43.1758
+    camera_latitude: float = -22.9072
 
     @property
     def cors_origin_list(self) -> list[str]:
