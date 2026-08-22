@@ -1,0 +1,4 @@
+# Development alias for Compose versions that support the Compose `include` directive.
+# `docker compose up --build` remains the portable command because docker-compose.yml is canonical.
+include:
+  - path: ./docker-compose.yml

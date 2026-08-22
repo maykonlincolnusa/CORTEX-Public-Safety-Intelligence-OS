@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CORTEX Event Envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "event_type", "schema_version", "source", "event_time", "ingestion_time", "correlation_id", "trace_id", "payload"],
+  "properties": {
+    "event_id": {"type": "string", "format": "uuid"},
+    "event_type": {"type": "string"},
+    "schema_version": {"type": "string", "const": "1.0"},
+    "source": {"type": "string"},
+    "event_time": {"type": "string", "format": "date-time"},
+    "ingestion_time": {"type": "string", "format": "date-time"},
+    "correlation_id": {"type": "string", "format": "uuid"},
+    "trace_id": {"type": "string", "format": "uuid"},
+    "payload": {"type": "object"}
+  }
+}

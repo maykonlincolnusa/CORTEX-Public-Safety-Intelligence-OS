@@ -1,0 +1,43 @@
+name: Build and publish CORTEX images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/cortex-public-safety-intelligence-os
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - image: api-gateway
+            context: services/api-gateway
+          - image: operator-console
+            context: apps/operator-console
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          build-args: ${{ matrix.image == 'operator-console' && 'VITE_API_URL=http://cortex.local/api/v1' || '' }}
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/${{ matrix.image }}:main
+            ${{ env.IMAGE_PREFIX }}/${{ matrix.image }}:${{ github.sha }}

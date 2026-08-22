@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tracking-service
+  namespace: cortex
+  labels:
+    app.kubernetes.io/name: tracking-service
+    app.kubernetes.io/component: stream-worker
+    app.kubernetes.io/part-of: cortex
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: tracking-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: tracking-service
+        app.kubernetes.io/component: stream-worker
+        app.kubernetes.io/part-of: cortex
+    spec:
+      serviceAccountName: cortex-runtime
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: tracking-service
+          image: ghcr.io/maykonlincolnusa/cortex-public-safety-intelligence-os/api-gateway:main
+          imagePullPolicy: Always
+          command: ["python", "-m", "cortex.tracking_worker"]
+          envFrom:
+            - configMapRef:
+                name: cortex-api-config
+            - secretRef:
+                name: cortex-runtime
+          resources:
+            requests:
+              cpu: 150m
+              memory: 192Mi
+            limits:
+              cpu: 1000m
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

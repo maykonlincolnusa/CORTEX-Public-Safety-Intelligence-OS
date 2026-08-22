@@ -1,0 +1,125 @@
+name: cortex
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: cortex
+      POSTGRES_USER: cortex
+      POSTGRES_PASSWORD: cortex-local
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cortex -d cortex"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.3.6
+    command:
+      - redpanda
+      - start
+      - --overprovisioned
+      - --smp
+      - "1"
+      - --memory
+      - 1G
+      - --reserve-memory
+      - 0M
+      - --node-id
+      - "0"
+      - --check=false
+      - --kafka-addr
+      - PLAINTEXT://0.0.0.0:9092,OUTSIDE://0.0.0.0:19092
+      - --advertise-kafka-addr
+      - PLAINTEXT://redpanda:9092,OUTSIDE://localhost:19092
+    ports:
+      - "19092:19092"
+      - "9644:9644"
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health --brokers=localhost:9092"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+
+  redpanda-init:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.3.6
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command: >-
+      for topic in sensor.raw vision.detection tracking.created tracking.updated audit.event;
+      do rpk topic create $$topic --brokers=redpanda:9092 || true; done
+
+  api-gateway:
+    build:
+      context: ./services/api-gateway
+    environment: &cortex-environment
+      CORTEX_DATABASE_URL: postgresql://cortex:cortex-local@postgres:5432/cortex
+      CORTEX_REDIS_URL: redis://redis:6379/0
+      CORTEX_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      CORTEX_JWT_SECRET: ${CORTEX_JWT_SECRET:-replace-with-a-long-random-local-secret}
+      CORTEX_BOOTSTRAP_OPERATOR_PASSWORD: ${CORTEX_BOOTSTRAP_OPERATOR_PASSWORD:-change-me-local-only}
+      CORTEX_DEMO_MODE: "true"
+      CORTEX_CORS_ORIGINS: http://localhost:5173
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      redpanda-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  tracking-service:
+    build:
+      context: ./services/api-gateway
+    command: ["python", "-m", "cortex.tracking_worker"]
+    environment: *cortex-environment
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+
+  vision-service:
+    build:
+      context: ./services/api-gateway
+    command: ["python", "-m", "cortex.vision_worker"]
+    environment: *cortex-environment
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+
+  operator-console:
+    build:
+      context: ./apps/operator-console
+      args:
+        VITE_API_URL: http://localhost:8000/api/v1
+    ports:
+      - "5173:8080"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+
+volumes:
+  postgres-data:

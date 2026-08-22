@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cortex-api-config
+  namespace: cortex
+  labels:
+    app.kubernetes.io/part-of: cortex
+data:
+  CORTEX_DEMO_MODE: "false"
+  CORTEX_LOG_LEVEL: "INFO"
+  CORTEX_CORS_ORIGINS: "http://cortex.local"

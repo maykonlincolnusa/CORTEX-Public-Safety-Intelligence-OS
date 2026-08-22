@@ -1,0 +1,19 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: cortex
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - serviceaccount.yaml
+  - api-gateway.yaml
+  - tracking-service.yaml
+  - vision-service.yaml
+  - operator-console.yaml
+  - api-gateway-hpa.yaml
+  - pod-disruption-budgets.yaml
+  - ingress.yaml
+images:
+  - name: ghcr.io/maykonlincolnusa/cortex-public-safety-intelligence-os/api-gateway
+    newTag: main
+  - name: ghcr.io/maykonlincolnusa/cortex-public-safety-intelligence-os/operator-console
+    newTag: main
