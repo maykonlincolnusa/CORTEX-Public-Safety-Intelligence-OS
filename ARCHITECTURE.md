@@ -24,6 +24,7 @@ flowchart LR
 | `services/api-gateway` | Versioned REST API, JWT token issuance, WebSocket fan-out, health/readiness endpoints, and read models. |
 | `services/vision-service` | Synthetic sensor/vision adapter that emits versioned detection events. It is intentionally non-biometric. |
 | `services/tracking-service` | Idempotent detection consumer that upserts temporary tracks and publishes operational updates. |
+| `services/event-correlation` | Consumes independent tracking events, finds configured person/vehicle spatiotemporal relations, and creates reviewable incidents. |
 | Redpanda | Durable event log and consumer boundary. |
 | PostgreSQL/PostGIS | Authoritative operational record and geospatial track location. |
 | Redis | Low-latency operational state, simulator control, and transient real-time fan-out. |

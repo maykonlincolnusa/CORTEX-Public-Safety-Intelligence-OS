@@ -121,9 +121,9 @@ export function App() {
   const metrics = useMemo(() => [
     { label: 'Tracks ativos', value: activeTracks.length, icon: Target, tone: 'green' },
     { label: 'Sensores online', value: sensors.filter((sensor) => sensor.status === 'ONLINE').length, icon: RadioTower, tone: 'blue' },
-    { label: 'Alertas ativos', value: 0, icon: BellRing, tone: 'orange' },
+    { label: 'Incidentes ativos', value: state.active_incidents.length, icon: BellRing, tone: 'orange' },
     { label: 'Latência de fluxo', value: '1.2s', icon: Activity, tone: 'magenta' },
-  ], [activeTracks.length, sensors])
+  ], [activeTracks.length, sensors, state.active_incidents.length])
 
   const toggleSimulation = async () => {
     try {

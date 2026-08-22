@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: event-correlation
+  namespace: cortex
+  labels:
+    app.kubernetes.io/name: event-correlation
+    app.kubernetes.io/component: stream-worker
+    app.kubernetes.io/part-of: cortex
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: event-correlation
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: event-correlation
+        app.kubernetes.io/component: stream-worker
+        app.kubernetes.io/part-of: cortex
+    spec:
+      serviceAccountName: cortex-runtime
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: event-correlation
+          image: ghcr.io/maykonlincolnusa/cortex-public-safety-intelligence-os/api-gateway:main
+          imagePullPolicy: Always
+          command: ["python", "-m", "cortex.correlation_worker"]
+          envFrom:
+            - configMapRef:
+                name: cortex-api-config
+            - secretRef:
+                name: cortex-runtime
+          resources:
+            requests:
+              cpu: 100m
+              memory: 160Mi
+            limits:
+              cpu: 750m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

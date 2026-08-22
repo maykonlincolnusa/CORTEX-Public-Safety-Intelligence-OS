@@ -201,18 +201,18 @@ async def sensors(database: DatabaseDependency) -> list[dict[str, Any]]:
 
 
 @app.get("/api/v1/incidents", tags=["incidents"])
-async def incidents() -> list[dict[str, str]]:
-    """The incident engine is a later vertical slice; returning an explicit empty read model is safe."""
-    return []
+async def incidents(database: DatabaseDependency, limit: int = 100) -> list[dict[str, Any]]:
+    return [serialize_record(incident) for incident in await database.list_incidents(min(max(limit, 1), 500))]
 
 
 @app.get("/api/v1/operational-state", tags=["operational"])
 async def operational_state(database: DatabaseDependency, redis: RedisDependency) -> dict[str, Any]:
     enabled = await redis.get("simulation:enabled")
     tracks_state = await database.list_tracks(100)
+    incidents_state = await database.list_incidents(100)
     return {
         "active_tracks": [serialize_record(track) for track in tracks_state],
-        "active_incidents": [],
+        "active_incidents": [serialize_record(incident) for incident in incidents_state],
         "simulation": {"enabled": enabled == "true"},
         "system_health": {"api": "healthy", "redis": "healthy", "database": "healthy"},
     }

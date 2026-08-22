@@ -9,6 +9,8 @@
 | `vision.face_detected` | vision service | authorized downstream consumers | Face-presence signal with a bounding box only; no image, identity, embedding, or demographics. |
 | `tracking.created` | tracking service | reserved | First observation for a temporary track. |
 | `tracking.updated` | tracking service | API/WebSocket via Redis | Latest derived state. |
+| `incident.created` | event correlation | API/WebSocket via Redis | A reviewable person/vehicle spatiotemporal relation. |
+| `incident.updated` | event correlation | API/WebSocket via Redis | New corroborating observation for an open incident. |
 | `audit.event` | reserved | reserved | Append-only sensitive access record. |
 
 ## Idempotency

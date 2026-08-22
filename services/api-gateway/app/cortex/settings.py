@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     object_event_min_interval_seconds: float = 0.25
     camera_longitude: float = -43.1758
     camera_latitude: float = -22.9072
+    correlation_radius_meters: float = 800
+    correlation_window_seconds: int = 90
 
     @property
     def cors_origin_list(self) -> list[str]:

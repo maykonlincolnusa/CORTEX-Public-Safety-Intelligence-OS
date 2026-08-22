@@ -109,7 +109,7 @@ class Database:
                     """
                     INSERT INTO processed_events (event_id, consumer_name)
                     VALUES ($1, 'tracking-service')
-                    ON CONFLICT (event_id) DO NOTHING
+                    ON CONFLICT (event_id, consumer_name) DO NOTHING
                     RETURNING event_id
                     """,
                     event.event_id,
@@ -227,5 +227,121 @@ class Database:
                    ST_X(position)::float AS longitude, ST_Y(position)::float AS latitude
             FROM sensors ORDER BY sensor_id
             """
+        )
+        return [dict(row) for row in rows]
+
+    async def correlate_track_event(
+        self, event: EventEnvelope, radius_meters: float, window_seconds: int
+    ) -> dict[str, Any] | None:
+        """Derive an operational incident from a time-bounded person/vehicle proximity relation."""
+        track = event.payload.get("track")
+        if not isinstance(track, dict):
+            raise ValueError("tracking event payload must include a track")
+        track_id = str(track["track_id"])
+        object_type = str(track["object_type"])
+        if object_type not in {"PERSON", "VEHICLE"}:
+            return None
+        counterpart_type = "VEHICLE" if object_type == "PERSON" else "PERSON"
+        longitude = float(track["longitude"])
+        latitude = float(track["latitude"])
+        confidence = float(track["confidence"])
+        async with self.pool.acquire() as connection:
+            async with connection.transaction():
+                claimed = await connection.fetchval(
+                    """
+                    INSERT INTO processed_events (event_id, consumer_name)
+                    VALUES ($1, 'event-correlation')
+                    ON CONFLICT (event_id, consumer_name) DO NOTHING
+                    RETURNING event_id
+                    """,
+                    event.event_id,
+                )
+                if claimed is None:
+                    return None
+                await self.record_event(connection, event)
+                related = await connection.fetchrow(
+                    """
+                    SELECT track_id, object_type, confidence
+                    FROM tracks
+                    WHERE track_id <> $1
+                      AND object_type = $2
+                      AND last_seen >= $3 - ($4 * interval '1 second')
+                      AND ST_DWithin(
+                          position::geography,
+                          ST_SetSRID(ST_MakePoint($5, $6), 4326)::geography,
+                          $7
+                      )
+                    ORDER BY last_seen DESC
+                    LIMIT 1
+                    """,
+                    track_id,
+                    counterpart_type,
+                    event.event_time,
+                    window_seconds,
+                    longitude,
+                    latitude,
+                    radius_meters,
+                )
+                if related is None:
+                    return None
+                incident_tracks = sorted([track_id, related["track_id"]])
+                incident = await connection.fetchrow(
+                    """
+                    SELECT incident_id, status, severity, created_at, updated_at, tracks, event_count, confidence, reason
+                    FROM incidents
+                    WHERE status = 'OPEN' AND tracks @> $1::text[]
+                    ORDER BY updated_at DESC
+                    LIMIT 1
+                    FOR UPDATE
+                    """,
+                    incident_tracks,
+                )
+                reason = {
+                    "rule": "person_vehicle_spatiotemporal_proximity",
+                    "radius_meters": radius_meters,
+                    "window_seconds": window_seconds,
+                }
+                incident_confidence = round(min(confidence, float(related["confidence"])), 4)
+                created = incident is None
+                if incident is None:
+                    incident = await connection.fetchrow(
+                        """
+                        INSERT INTO incidents (status, severity, tracks, confidence, reason)
+                        VALUES ('OPEN', 'MEDIUM', $1::text[], $2, $3::jsonb)
+                        RETURNING incident_id, status, severity, created_at, updated_at, tracks, event_count, confidence, reason
+                        """,
+                        incident_tracks,
+                        incident_confidence,
+                        json.dumps(reason),
+                    )
+                else:
+                    incident = await connection.fetchrow(
+                        """
+                        UPDATE incidents
+                        SET event_count = event_count + 1,
+                            updated_at = now(),
+                            confidence = GREATEST(confidence, $2)
+                        WHERE incident_id = $1
+                        RETURNING incident_id, status, severity, created_at, updated_at, tracks, event_count, confidence, reason
+                        """,
+                        incident["incident_id"],
+                        incident_confidence,
+                    )
+                await connection.execute(
+                    "INSERT INTO incident_events (incident_id, event_id) VALUES ($1, $2)",
+                    incident["incident_id"],
+                    event.event_id,
+                )
+        return {**dict(incident), "created": created}
+
+    async def list_incidents(self, limit: int = 100) -> list[dict[str, Any]]:
+        rows = await self.pool.fetch(
+            """
+            SELECT incident_id, status, severity, created_at, updated_at, tracks, event_count, confidence, reason
+            FROM incidents
+            ORDER BY updated_at DESC
+            LIMIT $1
+            """,
+            limit,
         )
         return [dict(row) for row in rows]

@@ -8,6 +8,7 @@ resources:
   - api-gateway.yaml
   - tracking-service.yaml
   - vision-service.yaml
+  - event-correlation.yaml
   - operator-console.yaml
   - api-gateway-hpa.yaml
   - pod-disruption-budgets.yaml

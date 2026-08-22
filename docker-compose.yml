@@ -63,7 +63,7 @@ services:
         condition: service_healthy
     entrypoint: ["/bin/sh", "-c"]
     command: >-
-      for topic in sensor.raw vision.detection vision.face_detected tracking.created tracking.updated audit.event;
+      for topic in sensor.raw vision.detection vision.face_detected tracking.created tracking.updated incident.created incident.updated audit.event;
       do rpk topic create $$topic --brokers=redpanda:9092 || true; done
 
   api-gateway:
@@ -113,6 +113,15 @@ services:
     build:
       context: ./services/api-gateway
     command: ["python", "-m", "cortex.vision_worker"]
+    environment: *cortex-environment
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+
+  event-correlation:
+    build:
+      context: ./services/api-gateway
+    command: ["python", "-m", "cortex.correlation_worker"]
     environment: *cortex-environment
     depends_on:
       api-gateway:
