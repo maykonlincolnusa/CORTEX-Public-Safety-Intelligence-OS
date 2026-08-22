@@ -9,3 +9,4 @@ data:
   CORTEX_DEMO_MODE: "false"
   CORTEX_LOG_LEVEL: "INFO"
   CORTEX_CORS_ORIGINS: "http://cortex.local"
+  CORTEX_VISION_MODE: "simulation"

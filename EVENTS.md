@@ -6,6 +6,7 @@
 | --- | --- | --- | --- |
 | `sensor.raw` | vision service | reserved | Raw synthetic source metadata. |
 | `vision.detection` | vision service | tracking service | Object observations with no biometric identity. |
+| `vision.face_detected` | vision service | authorized downstream consumers | Face-presence signal with a bounding box only; no image, identity, embedding, or demographics. |
 | `tracking.created` | tracking service | reserved | First observation for a temporary track. |
 | `tracking.updated` | tracking service | API/WebSocket via Redis | Latest derived state. |
 | `audit.event` | reserved | reserved | Append-only sensitive access record. |

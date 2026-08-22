@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -35,6 +35,18 @@ class VisionDetection(BaseModel):
     latitude: float = Field(ge=-90, le=90)
     velocity_mps: float = Field(ge=0, le=100)
     direction_degrees: float = Field(ge=0, lt=360)
+
+
+class FaceDetection(BaseModel):
+    """A non-identifying face-presence signal generated locally from a video frame."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    camera_id: str
+    bbox: tuple[int, int, int, int]
+    detector: Literal["opencv-haar"] = "opencv-haar"
+    frame_width: int = Field(gt=0)
+    frame_height: int = Field(gt=0)
 
 
 def new_event(event_type: str, source: str, payload: dict[str, Any]) -> EventEnvelope:

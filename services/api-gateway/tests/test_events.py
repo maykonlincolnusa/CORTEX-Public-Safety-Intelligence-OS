@@ -3,7 +3,8 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
-from cortex.events import EventEnvelope, VisionDetection
+from cortex.events import EventEnvelope, FaceDetection, VisionDetection
+from cortex.face_scanner import parse_video_source, resolve_cascade_path
 
 
 def test_event_envelope_round_trips_with_versioned_contract() -> None:
@@ -37,3 +38,25 @@ def test_detection_rejects_biometric_or_unknown_fields() -> None:
 
     with pytest.raises(ValidationError):
         VisionDetection.model_validate(detection)
+
+
+def test_face_detection_contains_no_identity_or_biometric_template() -> None:
+    detection = {
+        "camera_id": "CAM-001",
+        "bbox": [24, 45, 70, 70],
+        "frame_width": 1920,
+        "frame_height": 1080,
+        "embedding": "not-allowed",
+    }
+
+    with pytest.raises(ValidationError):
+        FaceDetection.model_validate(detection)
+
+
+def test_video_source_accepts_camera_index_and_rtsp_url() -> None:
+    assert parse_video_source("0") == 0
+    assert parse_video_source("rtsp://camera.example/live") == "rtsp://camera.example/live"
+
+
+def test_face_cascade_asset_is_available() -> None:
+    assert resolve_cascade_path().is_file()

@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -14,6 +15,10 @@ class Settings(BaseSettings):
     demo_mode: bool = False
     cors_origins: str = "http://localhost:5173"
     log_level: str = "INFO"
+    vision_mode: Literal["simulation", "camera"] = "simulation"
+    video_source: str = "0"
+    camera_id: str = "CAM-001"
+    face_event_min_interval_seconds: float = 1.0
 
     @property
     def cors_origin_list(self) -> list[str]:

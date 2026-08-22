@@ -63,7 +63,7 @@ services:
         condition: service_healthy
     entrypoint: ["/bin/sh", "-c"]
     command: >-
-      for topic in sensor.raw vision.detection tracking.created tracking.updated audit.event;
+      for topic in sensor.raw vision.detection vision.face_detected tracking.created tracking.updated audit.event;
       do rpk topic create $$topic --brokers=redpanda:9092 || true; done
 
   api-gateway:
@@ -77,6 +77,9 @@ services:
       CORTEX_BOOTSTRAP_OPERATOR_PASSWORD: ${CORTEX_BOOTSTRAP_OPERATOR_PASSWORD:-change-me-local-only}
       CORTEX_DEMO_MODE: "true"
       CORTEX_CORS_ORIGINS: http://localhost:5173
+      CORTEX_VISION_MODE: ${CORTEX_VISION_MODE:-simulation}
+      CORTEX_VIDEO_SOURCE: ${CORTEX_VIDEO_SOURCE:-0}
+      CORTEX_CAMERA_ID: ${CORTEX_CAMERA_ID:-CAM-001}
     ports:
       - "8000:8000"
     depends_on:
