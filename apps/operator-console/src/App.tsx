@@ -19,6 +19,7 @@ import {
   Waves,
 } from 'lucide-react'
 import { cortexApi } from './api'
+import { AnalyticsPanel } from './AnalyticsPanel'
 import { MapView } from './MapView'
 import type { LiveMessage, OperationalEvent, OperationalState, Sensor, Track } from './types'
 
@@ -144,6 +145,7 @@ export function App() {
         <nav aria-label="Primary navigation">
           <a className="nav-item active" href="#overview" title="Operational overview"><MapIcon size={19} /><span>Comando</span></a>
           <a className="nav-item" href="#tracks" title="Live tracks"><Target size={19} /><span>Tracks</span></a>
+          <a className="nav-item" href="#analytics" title="Historical analytics"><Activity size={19} /><span>Analytics</span></a>
           <a className="nav-item" href="#events" title="Event stream"><Waves size={19} /><span>Eventos</span></a>
           <a className="nav-item" href="#sensors" title="Sensors"><RadioTower size={19} /><span>Sensores</span></a>
           <a className="nav-item" href="#settings" title="System settings"><Settings2 size={19} /><span>Configuração</span></a>
@@ -223,6 +225,8 @@ export function App() {
             </section>
           </aside>
         </section>
+
+        <AnalyticsPanel />
 
         <section className="bottom-grid">
           <section className="event-panel" id="events">

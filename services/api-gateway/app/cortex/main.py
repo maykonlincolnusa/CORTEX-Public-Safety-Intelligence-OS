@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
@@ -11,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 
+from cortex.analytics_store import AnalyticsStore
 from cortex.database import Database
 from cortex.logging import configure_logging
 from cortex.realtime import OperationalHub, relay_redis_messages
@@ -23,6 +25,8 @@ from cortex.security import (
     verify_password,
 )
 from cortex.settings import Settings, get_settings
+
+logger = logging.getLogger(__name__)
 
 
 class TokenRequest(BaseModel):
@@ -43,6 +47,26 @@ class TokenResponse(BaseModel):
 
 class SimulatorStatus(BaseModel):
     enabled: bool
+
+
+class AnalyticsTrendPoint(BaseModel):
+    hour: datetime
+    events: int = Field(ge=0)
+
+
+class AnalyticsTypeBreakdown(BaseModel):
+    event_type: str
+    events: int = Field(ge=0)
+
+
+class AnalyticsOverview(BaseModel):
+    available: bool
+    generated_at: datetime
+    events_24h: int = Field(ge=0)
+    detections_24h: int = Field(ge=0)
+    incidents_24h: int = Field(ge=0)
+    trend: list[AnalyticsTrendPoint]
+    by_type: list[AnalyticsTypeBreakdown]
 
 
 def serialize_record(record: dict[str, Any]) -> dict[str, Any]:
@@ -203,6 +227,23 @@ async def sensors(database: DatabaseDependency) -> list[dict[str, Any]]:
 @app.get("/api/v1/incidents", tags=["incidents"])
 async def incidents(database: DatabaseDependency, limit: int = 100) -> list[dict[str, Any]]:
     return [serialize_record(incident) for incident in await database.list_incidents(min(max(limit, 1), 500))]
+
+
+@app.get("/api/v1/analytics/overview", response_model=AnalyticsOverview, tags=["analytics"])
+async def analytics_overview(settings: Settings = Depends(get_settings)) -> dict[str, Any]:
+    try:
+        return await AnalyticsStore(settings).overview()
+    except Exception:
+        logger.exception("analytics overview is unavailable")
+        return {
+            "available": False,
+            "generated_at": datetime.now(UTC).isoformat(),
+            "events_24h": 0,
+            "detections_24h": 0,
+            "incidents_24h": 0,
+            "trend": [],
+            "by_type": [],
+        }
 
 
 @app.get("/api/v1/operational-state", tags=["operational"])

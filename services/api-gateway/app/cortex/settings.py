@@ -27,6 +27,20 @@ class Settings(BaseSettings):
     camera_latitude: float = -22.9072
     correlation_radius_meters: float = 800
     correlation_window_seconds: int = 90
+    clickhouse_host: str = "localhost"
+    clickhouse_port: int = 8123
+    clickhouse_database: str = "cortex"
+    clickhouse_user: str = "cortex"
+    clickhouse_password: str = "cortex-local"
+    clickhouse_secure: bool = False
+    minio_endpoint: str = "localhost:9000"
+    minio_access_key: str = "cortex"
+    minio_secret_key: str = "cortex-local-secret"
+    minio_bucket: str = "cortex-lake"
+    minio_secure: bool = False
+    analytics_batch_size: int = 100
+    analytics_batch_wait_seconds: float = 5
+    analytics_retry_delay_seconds: float = 2
 
     @property
     def cors_origin_list(self) -> list[str]:

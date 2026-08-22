@@ -44,3 +44,23 @@ export interface LiveMessage {
   type: string
   data: Track | { enabled: boolean } | Record<string, unknown>
 }
+
+export interface AnalyticsTrendPoint {
+  hour: string
+  events: number
+}
+
+export interface AnalyticsTypeBreakdown {
+  event_type: string
+  events: number
+}
+
+export interface AnalyticsOverview {
+  available: boolean
+  generated_at: string
+  events_24h: number
+  detections_24h: number
+  incidents_24h: number
+  trend: AnalyticsTrendPoint[]
+  by_type: AnalyticsTypeBreakdown[]
+}

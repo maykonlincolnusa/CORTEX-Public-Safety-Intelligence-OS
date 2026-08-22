@@ -1,4 +1,4 @@
-import type { OperationalEvent, OperationalState, Sensor, Track } from './types'
+import type { AnalyticsOverview, OperationalEvent, OperationalState, Sensor, Track } from './types'
 
 const apiUrl = import.meta.env.VITE_API_URL ?? 'http://localhost:8000/api/v1'
 
@@ -18,6 +18,7 @@ export const cortexApi = {
   tracks: () => request<Track[]>('/tracks?limit=100'),
   sensors: () => request<Sensor[]>('/sensors'),
   events: () => request<OperationalEvent[]>('/events?limit=30'),
+  analyticsOverview: () => request<AnalyticsOverview>('/analytics/overview'),
   setSimulation: (enabled: boolean) => request<{ enabled: boolean }>(`/simulation/${enabled ? 'start' : 'stop'}`, { method: 'POST' }),
   websocketUrl: () => `${apiUrl.replace(/^http/, 'ws')}/ws/operational`,
 }

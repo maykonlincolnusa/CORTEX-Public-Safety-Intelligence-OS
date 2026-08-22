@@ -9,6 +9,7 @@ The gateway prefixes routes with `/api/v1` and exposes OpenAPI at `/docs`.
 | `POST /auth/token` | Obtain an access and refresh token for a seeded local operator. |
 | `GET /tracks` | Current temporary track read model. |
 | `GET /events` | Recent append-only event records. |
+| `GET /analytics/overview` | Historical 24-hour aggregates from ClickHouse, or an `available: false` response when the analytics store is unavailable. |
 | `GET /operational-state` | Tracks, simulation state, and system health. |
 | `POST /simulation/start` | Enable the synthetic source in local demo mode. |
 | `POST /simulation/stop` | Disable the synthetic source in local demo mode. |
