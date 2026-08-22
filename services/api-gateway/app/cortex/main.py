@@ -88,7 +88,7 @@ async def lifespan(app: FastAPI):
 
     salt, password_hash = hash_password(settings.bootstrap_operator_password)
     await database.bootstrap_operator(salt, password_hash)
-    await redis.setnx("simulation:enabled", "true")
+    await redis.setnx("simulation:enabled", "true" if settings.demo_mode else "false")
 
     hub = OperationalHub()
     relay_task = asyncio.create_task(relay_redis_messages(redis, hub), name="redis-realtime-relay")
