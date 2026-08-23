@@ -9,6 +9,14 @@ metadata:
     app.kubernetes.io/part-of: cortex
 spec:
   replicas: 2
+  minReadySeconds: 5
+  progressDeadlineSeconds: 600
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: operator-console
@@ -20,12 +28,24 @@ spec:
         app.kubernetes.io/part-of: cortex
     spec:
       serviceAccountName: cortex-runtime
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true
         runAsUser: 101
         runAsGroup: 101
+        fsGroup: 101
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: operator-console
       containers:
         - name: operator-console
           image: ghcr.io/maykonlincolnusa/cortex-public-safety-intelligence-os/operator-console:main
@@ -33,6 +53,13 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: nginx-cache
+              mountPath: /var/cache/nginx
+            - name: nginx-run
+              mountPath: /var/run
           resources:
             requests:
               cpu: 50m
@@ -40,6 +67,13 @@ spec:
             limits:
               cpu: 250m
               memory: 128Mi
+          startupProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 12
           livenessProbe:
             httpGet:
               path: /
@@ -57,6 +91,17 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          terminationMessagePolicy: FallbackToLogsOnError
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi
+        - name: nginx-cache
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: nginx-run
+          emptyDir:
+            sizeLimit: 16Mi
 ---
 apiVersion: v1
 kind: Service
@@ -67,9 +112,13 @@ metadata:
     app.kubernetes.io/name: operator-console
     app.kubernetes.io/part-of: cortex
 spec:
+  type: ClusterIP
+  internalTrafficPolicy: Cluster
   selector:
     app.kubernetes.io/name: operator-console
   ports:
     - name: http
+      appProtocol: http
+      protocol: TCP
       port: 80
       targetPort: http

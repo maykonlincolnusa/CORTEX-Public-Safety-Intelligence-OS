@@ -11,6 +11,15 @@ html, body, #root { min-height: 100%; margin: 0; }
 body { min-width: 320px; background: #101311; }
 button { font: inherit; }
 
+.login-shell { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #111511; }
+.login-panel { width: min(100%, 390px); border: 1px solid #2c382f; border-radius: 6px; background: #171d18; padding: 24px; box-shadow: 0 16px 40px rgba(0, 0, 0, .22); }
+.login-brand { display: flex; align-items: center; gap: 10px; color: #f0f8f2; font-size: 14px; font-weight: 850; }
+.login-heading { margin-top: 28px; }.login-heading > span { color: #7f9485; font-size: 10px; font-weight: 800; letter-spacing: .1em; }.login-heading h1 { margin-top: 7px; font-size: 22px; }.login-heading p { margin-top: 8px; color: #89998d; font-size: 12px; line-height: 1.5; }
+.login-form { display: grid; gap: 14px; margin-top: 22px; }.login-form label { display: grid; gap: 6px; color: #aebcb0; font-size: 11px; font-weight: 750; }.login-form input { width: 100%; height: 38px; border: 1px solid #3a493e; border-radius: 4px; background: #111711; color: #edf6ef; padding: 0 10px; outline: none; }.login-form input:focus { border-color: #2de2a6; box-shadow: 0 0 0 2px rgba(45, 226, 166, .12); }
+.login-error { display: flex; align-items: center; gap: 7px; min-height: 34px; border: 1px solid rgba(244, 110, 99, .5); background: rgba(113, 35, 29, .32); color: #ffc9c2; padding: 7px 9px; font-size: 11px; }.login-error svg { flex: none; }
+.login-submit { height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #2de2a6; border-radius: 4px; background: #2de2a6; color: #102017; cursor: pointer; font-size: 12px; font-weight: 850; }.login-submit:hover:not(:disabled) { background: #62ebbd; border-color: #62ebbd; }.login-submit:disabled { cursor: wait; opacity: .68; }
+.login-session-note { display: flex; align-items: center; gap: 7px; margin-top: 19px; color: #7f9183; font-size: 10px; }.login-session-note svg { color: #72a7ff; flex: none; }
+
 .app-shell { min-height: 100vh; display: grid; grid-template-columns: 224px minmax(0, 1fr); background: #111511; }
 .side-nav { border-right: 1px solid #28332d; background: #151a16; padding: 22px 14px 16px; display: flex; flex-direction: column; min-height: 100vh; position: sticky; top: 0; }
 .brand { height: 42px; display: flex; align-items: center; gap: 10px; padding: 0 9px; color: #f0f8f2; font-weight: 800; letter-spacing: 0; }

@@ -3,41 +3,111 @@ name: Build and publish CORTEX images
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
+
+concurrency:
+  group: cortex-images-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
   IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/cortex-public-safety-intelligence-os
 
 jobs:
-  build:
+  validate-kubernetes:
+    name: Validate Kubernetes overlay
     runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: v1.31.5
+
+      - name: Render Kustomize overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl kustomize infrastructure/kubernetes > "$RUNNER_TEMP/cortex-kubernetes.yaml"
+          test -s "$RUNNER_TEMP/cortex-kubernetes.yaml"
+
+      - name: Publish rendered manifest for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: cortex-kubernetes-${{ github.sha }}
+          path: ${{ runner.temp }}/cortex-kubernetes.yaml
+          retention-days: 14
+          if-no-files-found: error
+
+  build:
+    name: Build ${{ matrix.image }}
+    needs: validate-kubernetes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     strategy:
+      fail-fast: false
       matrix:
         include:
           - image: api-gateway
             context: services/api-gateway
+            build_args: ''
           - image: operator-console
             context: apps/operator-console
+            build_args: |
+              VITE_API_URL=/api/v1
+              VITE_AUTH_REQUIRED=true
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
       - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build and publish
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
-          push: true
-          build-args: ${{ matrix.image == 'operator-console' && 'VITE_API_URL=http://cortex.local/api/v1' || '' }}
+          push: ${{ github.event_name != 'pull_request' }}
+          build-args: ${{ matrix.build_args }}
           tags: |
-            ${{ env.IMAGE_PREFIX }}/${{ matrix.image }}:main
             ${{ env.IMAGE_PREFIX }}/${{ matrix.image }}:${{ github.sha }}
+            ${{ github.ref == 'refs/heads/main' && format('{0}/{1}:main', env.IMAGE_PREFIX, matrix.image) || '' }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=cortex-${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=cortex-${{ matrix.image }}
+          provenance: mode=max
+          sbom: true
+
+      - name: Summarize published immutable image
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          IMAGE: ${{ env.IMAGE_PREFIX }}/${{ matrix.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          {
+            echo "### Published ${{ matrix.image }} image"
+            echo
+            echo "Source revision tag: \`$IMAGE:${GITHUB_SHA}\`"
+            echo
+            echo "Immutable digest: \`$IMAGE@$DIGEST\`"
+          } >> "$GITHUB_STEP_SUMMARY"

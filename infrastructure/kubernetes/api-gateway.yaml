@@ -9,6 +9,14 @@ metadata:
     app.kubernetes.io/part-of: cortex
 spec:
   replicas: 2
+  minReadySeconds: 5
+  progressDeadlineSeconds: 600
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: api-gateway
@@ -20,12 +28,24 @@ spec:
         app.kubernetes.io/part-of: cortex
     spec:
       serviceAccountName: cortex-runtime
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: api-gateway
       containers:
         - name: api-gateway
           image: ghcr.io/maykonlincolnusa/cortex-public-safety-intelligence-os/api-gateway:main
@@ -33,6 +53,9 @@ spec:
           ports:
             - name: http
               containerPort: 8000
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           envFrom:
             - configMapRef:
                 name: cortex-api-config
@@ -50,6 +73,7 @@ spec:
               path: /healthz
               port: http
             periodSeconds: 5
+            timeoutSeconds: 3
             failureThreshold: 24
           livenessProbe:
             httpGet:
@@ -68,6 +92,11 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          terminationMessagePolicy: FallbackToLogsOnError
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
 ---
 apiVersion: v1
 kind: Service
@@ -78,9 +107,13 @@ metadata:
     app.kubernetes.io/name: api-gateway
     app.kubernetes.io/part-of: cortex
 spec:
+  type: ClusterIP
+  internalTrafficPolicy: Cluster
   selector:
     app.kubernetes.io/name: api-gateway
   ports:
     - name: http
+      appProtocol: http
+      protocol: TCP
       port: 8000
       targetPort: http

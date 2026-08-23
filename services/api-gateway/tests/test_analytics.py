@@ -249,7 +249,7 @@ def test_analytics_endpoint_degrades_without_analytics_dependencies(monkeypatch)
 
     monkeypatch.setattr(api_main, "AnalyticsStore", lambda _settings: UnavailableStore())
 
-    result = asyncio.run(api_main.analytics_overview(Settings()))
+    result = asyncio.run(api_main.analytics_overview({}, Settings()))
 
     assert result["available"] is False
     assert result["events_24h"] == 0
@@ -262,3 +262,4 @@ def test_analytics_endpoint_has_an_openapi_response_contract() -> None:
     assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/AnalyticsOverview"
     }
+    assert operation["security"] == [{"HTTPBearer": []}]

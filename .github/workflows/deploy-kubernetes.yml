@@ -1,0 +1,128 @@
+name: Deploy CORTEX to Kubernetes
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Full 40-character Git commit SHA published by the image workflow
+        required: true
+        type: string
+      environment:
+        description: GitHub Environment that holds the cluster credentials
+        required: true
+        default: production
+        type: environment
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cortex-kubernetes-${{ inputs.environment }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/cortex-public-safety-intelligence-os
+  NAMESPACE: cortex
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.image_tag }} to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment }}
+    env:
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      KUBECONFIG_B64: ${{ secrets.CORTEX_KUBECONFIG_B64 }}
+    steps:
+      - name: Validate requested image tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "image_tag must be a full, lowercase 40-character Git commit SHA." >&2
+            exit 1
+          fi
+
+      - name: Check out deployment revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.image_tag }}
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: v1.31.5
+
+      - name: Configure Kubernetes access
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$KUBECONFIG_B64" ]]; then
+            echo "The selected GitHub Environment must define CORTEX_KUBECONFIG_B64." >&2
+            exit 1
+          fi
+          kubeconfig_path="$RUNNER_TEMP/cortex.kubeconfig"
+          printf '%s' "$KUBECONFIG_B64" | base64 --decode > "$kubeconfig_path"
+          chmod 600 "$kubeconfig_path"
+          export KUBECONFIG="$kubeconfig_path"
+          echo "KUBECONFIG=$kubeconfig_path" >> "$GITHUB_ENV"
+          kubectl config current-context > /dev/null
+
+      - name: Verify deployment prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl get namespace "$NAMESPACE" > /dev/null
+          kubectl get secret cortex-runtime --namespace "$NAMESPACE" > /dev/null
+
+      - name: Render images pinned to the selected revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          api_image="$IMAGE_PREFIX/api-gateway"
+          console_image="$IMAGE_PREFIX/operator-console"
+          rendered="$RUNNER_TEMP/cortex-kubernetes.yaml"
+
+          kubectl kustomize infrastructure/kubernetes \
+            | sed \
+              -e "s#${api_image}:main#${api_image}:${IMAGE_TAG}#g" \
+              -e "s#${console_image}:main#${console_image}:${IMAGE_TAG}#g" \
+            | awk '
+                function emit() {
+                  if (document != "" && !is_namespace) {
+                    printf "%s", document
+                  }
+                }
+                /^---$/ {
+                  emit()
+                  document = "---\n"
+                  is_namespace = 0
+                  next
+                }
+                /^kind: Namespace$/ { is_namespace = 1 }
+                { document = document $0 ORS }
+                END { emit() }
+              ' \
+            > "$rendered"
+
+          if grep -Eq 'image: .*:main($|[[:space:]])' "$rendered"; then
+            echo "Rendered manifest still contains a mutable main image tag." >&2
+            exit 1
+          fi
+          grep -Fq "image: ${api_image}:${IMAGE_TAG}" "$rendered"
+          grep -Fq "image: ${console_image}:${IMAGE_TAG}" "$rendered"
+
+      - name: Apply Kubernetes workload
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl apply --server-side --field-manager=cortex-github-actions \
+            -f "$RUNNER_TEMP/cortex-kubernetes.yaml"
+
+      - name: Verify rollout
+        shell: bash
+        run: |
+          set -euo pipefail
+          for deployment in api-gateway tracking-service vision-service event-correlation analytics-worker operator-console; do
+            kubectl rollout status "deployment/$deployment" --namespace "$NAMESPACE" --timeout=5m
+          done

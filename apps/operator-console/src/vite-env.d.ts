@@ -12,7 +12,10 @@ declare module 'lucide-react' {
   export const CircleDot: ComponentType<IconProps>
   export const Crosshair: ComponentType<IconProps>
   export const Eye: ComponentType<IconProps>
+  export const KeyRound: ComponentType<IconProps>
   export const Layers3: ComponentType<IconProps>
+  export const LogIn: ComponentType<IconProps>
+  export const LogOut: ComponentType<IconProps>
   export const Map: ComponentType<IconProps>
   export const MoreHorizontal: ComponentType<IconProps>
   export const Pause: ComponentType<IconProps>

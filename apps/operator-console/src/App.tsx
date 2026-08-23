@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   BellRing,
   CircleDot,
   Crosshair,
   Eye,
+  KeyRound,
   Layers3,
+  LogIn,
+  LogOut,
   Map as MapIcon,
   MoreHorizontal,
   Pause,
@@ -18,7 +21,7 @@ import {
   Target,
   Waves,
 } from 'lucide-react'
-import { cortexApi } from './api'
+import { CortexApiError, cortexApi, type OperatorSession } from './api'
 import { AnalyticsPanel } from './AnalyticsPanel'
 import { MapView } from './MapView'
 import type { LiveMessage, OperationalEvent, OperationalState, Sensor, Track } from './types'
@@ -49,11 +52,27 @@ export function App() {
   const [state, setState] = useState<OperationalState>(fallbackState)
   const [sensors, setSensors] = useState<Sensor[]>([])
   const [events, setEvents] = useState<OperationalEvent[]>([])
+  const [operatorSession, setOperatorSession] = useState<OperatorSession | undefined>(() => cortexApi.currentSession())
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [authError, setAuthError] = useState<string>()
+  const [authSubmitting, setAuthSubmitting] = useState(false)
   const [selectedTrackId, setSelectedTrackId] = useState<string>()
   const [connection, setConnection] = useState<'connecting' | 'live' | 'offline'>('connecting')
   const [lastUpdated, setLastUpdated] = useState(new Date())
   const [error, setError] = useState<string>()
   const retryTimerRef = useRef<number | undefined>(undefined)
+
+  const signOut = useCallback(() => {
+    cortexApi.logout()
+    setOperatorSession(undefined)
+    setState(fallbackState)
+    setSensors([])
+    setEvents([])
+    setSelectedTrackId(undefined)
+    setConnection('offline')
+    setError(undefined)
+  }, [])
 
   const refreshSnapshot = useCallback(async () => {
     const [nextState, nextSensors, nextEvents] = await Promise.all([
@@ -69,19 +88,22 @@ export function App() {
   }, [])
 
   useEffect(() => {
+    if (cortexApi.authRequired && !operatorSession) return
     void refreshSnapshot().catch(() => {
       setConnection('offline')
       setError('O gateway operacional está indisponível.')
     })
-  }, [refreshSnapshot])
+  }, [operatorSession, refreshSnapshot])
 
   useEffect(() => {
+    if (cortexApi.authRequired && !operatorSession) {
+      setConnection('offline')
+      return
+    }
     let socket: WebSocket | undefined
     let disposed = false
 
-    const connect = () => {
-      if (disposed) return
-      setConnection('connecting')
+    const openSocket = () => {
       socket = new WebSocket(cortexApi.websocketUrl())
       socket.onopen = () => setConnection('live')
       socket.onmessage = (message) => {
@@ -107,13 +129,32 @@ export function App() {
       socket.onerror = () => socket?.close()
     }
 
+    const connect = () => {
+      if (disposed) return
+      setConnection('connecting')
+      if (!cortexApi.authRequired) {
+        openSocket()
+        return
+      }
+      void cortexApi.ensureAccessToken().then((accessToken) => {
+        if (disposed) return
+        if (!accessToken) {
+          signOut()
+          return
+        }
+        openSocket()
+      }).catch(() => {
+        if (!disposed) signOut()
+      })
+    }
+
     connect()
     return () => {
       disposed = true
       if (retryTimerRef.current) window.clearTimeout(retryTimerRef.current)
       socket?.close()
     }
-  }, [])
+  }, [operatorSession, signOut])
 
   const activeTracks = state.active_tracks
   const selectedTrack = activeTracks.find((track) => track.track_id === selectedTrackId) ?? activeTracks[0]
@@ -130,9 +171,48 @@ export function App() {
     try {
       const next = await cortexApi.setSimulation(!isSimulationRunning)
       setState((current) => ({ ...current, simulation: next }))
-    } catch {
+    } catch (requestError) {
+      if (requestError instanceof CortexApiError && requestError.status === 401) {
+        signOut()
+        return
+      }
       setError('Não foi possível alterar o simulador.')
     }
+  }
+
+  const submitLogin = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setAuthSubmitting(true)
+    setAuthError(undefined)
+    try {
+      const nextSession = await cortexApi.login(username.trim(), password)
+      setOperatorSession(nextSession)
+      setPassword('')
+    } catch (requestError) {
+      setAuthError(requestError instanceof CortexApiError && requestError.status === 401
+        ? 'Credenciais de operador invalidas.'
+        : 'Nao foi possivel iniciar a sessao no gateway operacional.')
+    } finally {
+      setAuthSubmitting(false)
+    }
+  }
+
+  if (cortexApi.authRequired && !operatorSession) {
+    return (
+      <main className="login-shell">
+        <section className="login-panel" aria-labelledby="login-title">
+          <div className="login-brand"><div className="brand-mark"><Crosshair size={21} strokeWidth={2.5} /></div><span>CORTEX</span></div>
+          <div className="login-heading"><span>ACESSO RESTRITO</span><h1 id="login-title">Sessao do operador</h1><p>Autentique-se para acessar os controles operacionais.</p></div>
+          <form className="login-form" onSubmit={(event) => void submitLogin(event)}>
+            <label>Usuario<input name="username" type="text" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required minLength={3} maxLength={100} /></label>
+            <label>Senha<input name="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={12} maxLength={256} /></label>
+            {authError && <div className="login-error" role="alert"><KeyRound size={15} />{authError}</div>}
+            <button className="login-submit" type="submit" disabled={authSubmitting}><LogIn size={16} />{authSubmitting ? 'Autenticando' : 'Entrar'}</button>
+          </form>
+          <div className="login-session-note"><ShieldCheck size={15} /><span>A sessao e mantida somente nesta aba.</span></div>
+        </section>
+      </main>
+    )
   }
 
   return (
@@ -166,6 +246,7 @@ export function App() {
             <div className="connection-state"><CircleDot size={15} /> {connection === 'live' ? 'LIVE' : connection === 'connecting' ? 'CONECTANDO' : 'OFFLINE'}</div>
             <button className="icon-button" title="Search operational records" aria-label="Search operational records"><Search size={19} /></button>
             <button className="icon-button" title="Notifications" aria-label="Notifications"><BellRing size={19} /></button>
+            {cortexApi.authRequired && <button className="icon-button" type="button" onClick={signOut} title="Encerrar sessao" aria-label="Encerrar sessao"><LogOut size={18} /></button>}
             <div className="operator-avatar" title="Local operator">OP</div>
           </div>
         </header>

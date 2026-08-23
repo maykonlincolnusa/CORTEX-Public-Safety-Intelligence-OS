@@ -1,6 +1,6 @@
 # Kubernetes deployment
 
-The CORTEX workload manifests deploy application processes only. Provide PostgreSQL with PostGIS, Redis, Redpanda/Kafka, ClickHouse, and MinIO separately, preferably as managed or operator-managed services. Run the SQL initialization script from `infrastructure/docker/postgres/init/001-core.sql` before making the API available.
+The CORTEX workload manifests deploy application processes only. Provide PostgreSQL with PostGIS, Redis, Redpanda/Kafka, ClickHouse, and MinIO separately, preferably as managed or operator-managed services. The data plane must be ready before the workers are applied.
 
 ## Prerequisites
 
@@ -9,11 +9,22 @@ The CORTEX workload manifests deploy application processes only. Provide Postgre
 - The GitHub Actions image workflow must complete successfully. If the GHCR package is private, configure an `imagePullSecret` before deployment.
 - DNS or a local hosts entry for `cortex.local`; replace the host and the CORS origin in `configmap.yaml` for a real domain, then enable TLS at the ingress.
 
+### Data-plane gate
+
+Before applying the workloads, validate these external prerequisites with the credentials that will be placed in `cortex-runtime`:
+
+- For a new PostGIS database, apply `infrastructure/docker/postgres/init/001-core.sql`. For a database created before incident correlation and multi-consumer idempotency, apply `data/migrations/002_incident_correlation.sql` after its existing schema instead. Do not point a workload at an uninitialized database.
+- Provision Redis, ClickHouse, and MinIO over the expected network paths. The API must be able to `PING` Redis; the analytics principal must be able to query/insert ClickHouse; the object-store principal must be able to create or write the configured bucket.
+- Create `sensor.raw`, `vision.detection`, `vision.face_detected`, `tracking.created`, `tracking.updated`, `incident.created`, `incident.updated`, and `audit.event` before starting the Kafka consumers. Create `analytics.dlq` with seven-day retention. Apply Kafka ACLs so each worker has only the consume/produce permissions it needs, and restrict the DLQ to remediation and audit principals.
+- Configure DNS, TLS trust, and egress from the `cortex` namespace to every external endpoint. For an authorized RTSP camera, provide an egress route to the camera; a physical node camera also requires a device plugin and node-specific pod configuration, which this restricted baseline intentionally does not include.
+
 ## Apply
 
-Create the runtime secret without storing any values in Git:
+Create the namespace first, then create the runtime secret without storing any values in Git:
 
 ```powershell
+kubectl apply -f infrastructure/kubernetes/namespace.yaml
+
 kubectl create secret generic cortex-runtime --namespace cortex `
   --from-literal=CORTEX_DATABASE_URL='postgresql://USER:PASSWORD@POSTGRES_HOST:5432/cortex' `
   --from-literal=CORTEX_REDIS_URL='redis://REDIS_HOST:6379/0' `
@@ -31,11 +42,48 @@ kubectl create secret generic cortex-runtime --namespace cortex `
   --from-literal=CORTEX_MINIO_SECURE='true' `
   --from-literal=CORTEX_JWT_SECRET='replace-with-a-long-random-secret' `
   --from-literal=CORTEX_BOOTSTRAP_OPERATOR_PASSWORD='replace-with-a-strong-bootstrap-password'
+```
 
+### Private GHCR packages
+
+No pull secret is needed when the two GHCR packages are public. For private packages, create a registry secret in `cortex` with a GitHub token authorized for `read:packages`, then attach it to the dedicated workload service account before applying the full overlay:
+
+```powershell
+kubectl create secret docker-registry cortex-ghcr --namespace cortex `
+  --docker-server=ghcr.io `
+  --docker-username='GITHUB_USERNAME' `
+  --docker-password='GITHUB_TOKEN_WITH_READ_PACKAGES'
+
+kubectl apply -f infrastructure/kubernetes/serviceaccount.yaml
+kubectl patch serviceaccount cortex-runtime --namespace cortex --type merge `
+  --patch '{"imagePullSecrets":[{"name":"cortex-ghcr"}]}'
+```
+
+The pull secret and service-account patch remain cluster configuration; do not add either credential to Git. The deployment workflow verifies `cortex-runtime` but does not create registry credentials.
+
+### Apply the workload
+
+```powershell
 kubectl apply -k infrastructure/kubernetes
 kubectl rollout status deployment/api-gateway --namespace cortex
 kubectl rollout status deployment/operator-console --namespace cortex
 ```
+
+## GitHub Actions delivery
+
+`Build and publish CORTEX images` renders this Kustomize overlay for pull requests and changes to `main`. On `main`, it publishes both a full Git commit SHA tag and the convenience `main` tag to GitHub Container Registry. Use the full 40-character commit SHA for a reproducible deployment version; the workflow summary also records each immutable image digest.
+
+The published console is compiled for the same-origin `/api/v1` route and with `VITE_AUTH_REQUIRED=true`, matching `CORTEX_DEMO_MODE=false` in the Kubernetes ConfigMap. On a fresh database, the API creates the initial `operator` account using `CORTEX_BOOTSTRAP_OPERATOR_PASSWORD`; changing that secret later does not rotate an account that already exists.
+
+`Deploy CORTEX to Kubernetes` is deliberately manual. It never runs as a consequence of a push. Before using it, create a protected GitHub Environment (for example, `production`) and add an environment secret named `CORTEX_KUBECONFIG_B64`. Its value is a base64-encoded kubeconfig for a namespace-scoped deployment identity. In PowerShell, encode an existing kubeconfig without printing its content:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME/.kube/config"))
+```
+
+The deployment identity needs only the namespace access required to read `cortex-runtime`, apply the listed workload resources, and read rollout status. Keep `cortex-runtime`, image-pull credentials, and all data-service credentials outside Git. The `cortex` namespace and `cortex-runtime` Secret must already exist before dispatching the workflow.
+
+After the image workflow succeeds, open the deploy workflow in GitHub Actions, select the protected Environment, and enter the exact source commit SHA. The workflow checks the runtime Secret, renders the overlay in the runner, replaces every application image with that SHA tag, omits the already-existing Namespace resource so a namespace-scoped identity is sufficient, applies the result using server-side apply, and waits for each workload rollout. It does not modify the committed Kustomize files.
 
 ## Verify
 
@@ -47,6 +95,10 @@ kubectl logs deployment/analytics-worker --namespace cortex --tail=100
 ```
 
 The vision worker is intentionally a single replica because it owns one configured camera or deterministic source. Scale the tracking worker only after Redpanda topic partitions and operational capacity are configured.
+
+The HTTP deployments use rolling updates with a zero-unavailable budget and best-effort host spreading. The single-replica camera and Kafka consumer workloads use `Recreate` so a rollout does not overlap camera ownership or consumer processing. They deliberately do not have synthetic liveness probes: each process exits on an unrecoverable startup failure and Kubernetes restarts it; a meaningful worker health signal should be introduced with the worker itself before adding a probe.
+
+The checked-in image tag is a bootstrap convenience. Before a production apply, use an environment-specific Kustomize overlay that pins each GHCR image to its published digest (or immutable Git SHA tag), so a promotion changes the pod template deterministically. A default-deny `NetworkPolicy` is not included because PostgreSQL, Redis, Kafka, ClickHouse, MinIO, DNS, and ingress-controller identities are deployment-specific. Add a policy in that same environment overlay only after allowing the exact dependency endpoints and ingress-controller namespace.
 
 ## External analytics stores
 

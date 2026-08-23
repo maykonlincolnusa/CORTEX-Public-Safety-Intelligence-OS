@@ -205,32 +205,32 @@ async def refresh_token(
 
 
 @app.get("/api/v1/tracks", tags=["tracks"])
-async def tracks(database: DatabaseDependency, limit: int = 100) -> list[dict[str, Any]]:
+async def tracks(_: OperatorDependency, database: DatabaseDependency, limit: int = 100) -> list[dict[str, Any]]:
     return [serialize_record(track) for track in await database.list_tracks(min(max(limit, 1), 500))]
 
 
 @app.get("/api/v1/geo/tracks", tags=["geospatial"])
-async def geo_tracks(database: DatabaseDependency, limit: int = 100) -> list[dict[str, Any]]:
+async def geo_tracks(_: OperatorDependency, database: DatabaseDependency, limit: int = 100) -> list[dict[str, Any]]:
     return [serialize_record(track) for track in await database.list_tracks(min(max(limit, 1), 500))]
 
 
 @app.get("/api/v1/events", tags=["events"])
-async def events(database: DatabaseDependency, limit: int = 50) -> list[dict[str, Any]]:
+async def events(_: OperatorDependency, database: DatabaseDependency, limit: int = 50) -> list[dict[str, Any]]:
     return [serialize_record(event) for event in await database.list_events(min(max(limit, 1), 200))]
 
 
 @app.get("/api/v1/sensors", tags=["sensors"])
-async def sensors(database: DatabaseDependency) -> list[dict[str, Any]]:
+async def sensors(_: OperatorDependency, database: DatabaseDependency) -> list[dict[str, Any]]:
     return [serialize_record(sensor) for sensor in await database.list_sensors()]
 
 
 @app.get("/api/v1/incidents", tags=["incidents"])
-async def incidents(database: DatabaseDependency, limit: int = 100) -> list[dict[str, Any]]:
+async def incidents(_: OperatorDependency, database: DatabaseDependency, limit: int = 100) -> list[dict[str, Any]]:
     return [serialize_record(incident) for incident in await database.list_incidents(min(max(limit, 1), 500))]
 
 
 @app.get("/api/v1/analytics/overview", response_model=AnalyticsOverview, tags=["analytics"])
-async def analytics_overview(settings: Settings = Depends(get_settings)) -> dict[str, Any]:
+async def analytics_overview(_: OperatorDependency, settings: Settings = Depends(get_settings)) -> dict[str, Any]:
     try:
         return await AnalyticsStore(settings).overview()
     except Exception:
@@ -247,7 +247,9 @@ async def analytics_overview(settings: Settings = Depends(get_settings)) -> dict
 
 
 @app.get("/api/v1/operational-state", tags=["operational"])
-async def operational_state(database: DatabaseDependency, redis: RedisDependency) -> dict[str, Any]:
+async def operational_state(
+    _: OperatorDependency, database: DatabaseDependency, redis: RedisDependency
+) -> dict[str, Any]:
     enabled = await redis.get("simulation:enabled")
     tracks_state = await database.list_tracks(100)
     incidents_state = await database.list_incidents(100)

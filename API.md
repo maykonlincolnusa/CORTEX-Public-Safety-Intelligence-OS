@@ -15,4 +15,4 @@ The gateway prefixes routes with `/api/v1` and exposes OpenAPI at `/docs`.
 | `POST /simulation/stop` | Disable the synthetic source in local demo mode. |
 | `WS /ws/operational` | Live `track.updated` and `system.health` messages. |
 
-Write simulation controls are only available when `CORTEX_DEMO_MODE=true`. Production deployment must enforce JWT authorization and an audit entry for operational actions.
+When `CORTEX_DEMO_MODE=false`, operational reads, analytics, WebSocket connections, and simulation controls require a Bearer access token issued by `/auth/token`. Demo mode permits unauthenticated local console access only. Production deployment must enforce JWT authorization and an audit entry for operational actions.
